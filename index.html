@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>arXivIlm: Research Assistant</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <style>
+        :root {
+            --arxiv-red: #b31b1b;
+            --bg-color: #f8f9fa;
+            --border-color: #cccccc;
+            --text-color: #333333;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: "Lucida Grande", helvetica, arial, sans-serif;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            color: var(--text-color);
+            background-color: var(--bg-color);
+        }
+
+        /* Top Navigation Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 20px;
+            background: #ffffff;
+            border-bottom: 2px solid var(--arxiv-red);
+            height: 60px;
+        }
+
+        .logo {
+            font-size: 22px;
+            font-weight: bold;
+        }
+        .logo span {
+            color: var(--arxiv-red);
+            font-family: Georgia, serif;
+        }
+
+        .api-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .api-input {
+            padding: 6px 10px;
+            border: 1px solid var(--border-color);
+            border-radius: 3px;
+            width: 250px;
+            font-size: 13px;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            background-color: #ff4d4d;
+            border-radius: 50%;
+            display: inline-block;
+            box-shadow: 0 0 4px rgba(0,0,0,0.2);
+            transition: background-color 0.3s;
+        }
+
+        .status-dot.connected {
+            background-color: #2ecc71;
+        }
+
+        /* Main Workspace Layout */
+        .workspace {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Left Sidebar: Document Upload & List */
+        .sidebar-left {
+            width: 260px;
+            background: #ffffff;
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+            gap: 15px;
+        }
+
+        .upload-btn-wrapper {
+            position: relative;
+            overflow: hidden;
+            display: inline-block;
+            width: 100%;
+        }
+
+        .btn-upload {
+            border: 1px solid var(--arxiv-red);
+            color: var(--arxiv-red);
+            background-color: white;
+            padding: 8px 20px;
+            border-radius: 3px;
+            font-size: 14px;
+            font-weight: bold;
+            width: 100%;
+            cursor: pointer;
+            text-align: center;
+        }
+
+        .btn-upload:hover {
+            background-color: #fff5f5;
+        }
+
+        .upload-btn-wrapper input[type=file] {
+            font-size: 100px;
+            position: absolute;
+            left: 0;
+            top: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .doc-list {
+            list-style: none;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .doc-item {
+            padding: 10px;
+            border: 1px solid #e1e1e1;
+            margin-bottom: 8px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 13px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            background: #fafafa;
+        }
+
+        .doc-item:hover {
+            background: #f0f0f0;
+        }
+
+        .doc-item.active {
+            border-left: 4px solid var(--arxiv-red);
+            background: #f3f3f3;
+            font-weight: bold;
+        }
+
+        /* Center Section: PDF Viewer */
+        .center-viewer {
+            flex: 1;
+            background: #525659;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow-y: auto;
+            padding: 20px;
+            position: relative;
+        }
+
+        #pdf-render-container {
+            width: 100%;
+            max-width: 850px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .pdf-page-canvas {
+            background: white;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+            width: 100%;
+            height: auto;
+        }
+
+        .no-doc-placeholder {
+            color: #cccccc;
+            margin: auto;
+            font-size: 18px;
+            text-align: center;
+            font-family: Georgia, serif;
+        }
+
+        /* Right Sidebar: Chatbot Interface */
+        .sidebar-right {
+            width: 380px;
+            background: #ffffff;
+            border-left: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .chat-header {
+            padding: 12px 15px;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: bold;
+            font-size: 14px;
+            background: #fafafa;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .message {
+            padding: 10px 12px;
+            border-radius: 5px;
+            max-width: 85%;
+            font-size: 13px;
+            line-height: 1.4;
+            word-wrap: break-word;
+        }
+
+        .message.user {
+            background-color: #f0f0f0;
+            align-self: flex-end;
+            color: #000;
+        }
+
+        .message.model {
+            background-color: #fff5f5;
+            border-left: 3px solid var(--arxiv-red);
+            align-self: flex-start;
+        }
+
+        .chat-input-area {
+            padding: 12px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            gap: 8px;
+        }
+
+        .chat-textarea {
+            flex: 1;
+            resize: none;
+            padding: 8px;
+            border: 1px solid var(--border-color);
+            border-radius: 3px;
+            height: 38px;
+            font-size: 13px;
+        }
+
+        .btn-send {
+            background: var(--arxiv-red);
+            color: white;
+            border: none;
+            padding: 0 15px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .btn-send:hover {
+            background: #901515;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">arXiv<span>Ilm</span></div>
+        <div class="api-container">
+            <input type="password" id="apiKeyInput" class="api-input" value="AQ.Ab8RN6LTl5JiKffuId1uEMXsy9m97YqyGjHCFHpc6q20FqB_Dg" placeholder="Enter Gemini API Key..." oninput="validateApiKey()">
+            <div id="statusDot" class="status-dot" title="API Status"></div>
+        </div>
+    </header>
+
+    <div class="workspace">
+        
+        <aside class="sidebar-left">
+            <div class="upload-btn-wrapper">
+                <button class="btn-upload">Upload PDF Papers</button>
+                <input type="file" id="filePicker" accept="application/pdf" multiple onchange="handleFileUpload(event)">
+            </div>
+            <ul class="doc-list" id="documentList"></ul>
+        </aside>
+
+        <main class="center-viewer" id="viewerContainer">
+            <div id="noDocNotice" class="no-doc-placeholder">
+                <p>No document selected</p>
+                <p style="font-size: 13px; margin-top: 5px; color:#999;">Upload and select a research paper to render</p>
+            </div>
+            <div id="pdf-render-container"></div>
+        </main>
+
+        <aside class="sidebar-right">
+            <div class="chat-header">Contextual Chat (All Uploaded Documents)</div>
+            <div class="chat-messages" id="chatHistory">
+                <div class="message model">Hello! Your API key is connected. Upload your research documents and let's analyze them together!</div>
+            </div>
+            <div class="chat-input-area">
+                <textarea id="chatInput" class="chat-textarea" placeholder="Ask a question about your papers..."></textarea>
+                <button class="btn-send" onclick="sendChatMessage()">Send</button>
+            </div>
+        </aside>
+
+    </div>
+
+    <script>
+        // Set up PDF.js global worker configuration
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+
+        let uploadedDocs = []; // Array containing parsed text corpus of documents
+        let activeDocIndex = null;
+        let geminiApiKey = "";
+
+        // UI Hook elements
+        const apiKeyInput = document.getElementById('apiKeyInput');
+        const statusDot = document.getElementById('statusDot');
+        const documentList = document.getElementById('documentList');
+        const pdfRenderContainer = document.getElementById('pdf-render-container');
+        const noDocNotice = document.getElementById('noDocNotice');
+        const chatHistory = document.getElementById('chatHistory');
+        const chatInput = document.getElementById('chatInput');
+
+        // Monitors text configuration for API updates
+        function validateApiKey() {
+            geminiApiKey = apiKeyInput.value.trim();
+            // Validates custom keys or your unique structural project key prefix
+            if (geminiApiKey.startsWith("AIzaSy") || geminiApiKey.startsWith("AQ.")) {
+                statusDot.classList.add('connected');
+            } else {
+                statusDot.classList.remove('connected');
+            }
+        }
+
+        // Processing and extracting standard textual values from PDFs
+        async function handleFileUpload(event) {
+            const files = event.target.files;
+            if (!files.length) return;
+
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                
+                // Read File as ArrayBuffer for PDF.js engine parsing
+                const reader = new FileReader();
+                reader.onload = async function(e) {
+                    const arrayBuffer = e.target.result;
+                    try {
+                        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                        let extractedText = "";
+
+                        // Extrapolate plain strings over loop matrix for Gemini Context payload
+                        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                            const page = await pdf.getPage(pageNum);
+                            const textContent = await page.getTextContent();
+                            const pageText = textContent.items.map(item => item.str).join(" ");
+                            extractedText += pageText + "\n";
+                        }
+
+                        // Store doc metadata, tracking raw original data references too
+                        uploadedDocs.push({
+                            name: file.name,
+                            text: extractedText,
+                            rawBytes: arrayBuffer
+                        });
+
+                        refreshDocumentList();
+                        
+                        // Default focus to newly uploaded document if first
+                        if (activeDocIndex === null) {
+                            selectDocument(uploadedDocs.length - 1);
+                        }
+                    } catch (err) {
+                        alert("Error interpreting PDF structural data: " + err.message);
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            }
+            event.target.value = ''; // clears target event path
+        }
+
+        // Render documents lists inside UI DOM
+        function refreshDocumentList() {
+            documentList.innerHTML = "";
+            uploadedDocs.forEach((doc, idx) => {
+                const li = document.createElement('li');
+                li.className = `doc-item ${idx === activeDocIndex ? 'active' : ''}`;
+                li.innerText = doc.name;
+                li.onclick = () => selectDocument(idx);
+                documentList.appendChild(li);
+            });
+        }
+
+        // Selection view engine handler 
+        async function selectDocument(index) {
+            activeDocIndex = index;
+            refreshDocumentList();
+            
+            noDocNotice.style.display = "none";
+            pdfRenderContainer.innerHTML = "";
+
+            const targetDoc = uploadedDocs[index];
+
+            try {
+                const pdf = await pdfjsLib.getDocument({ data: targetDoc.rawBytes.slice(0) }).promise;
+                
+                for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+                    const page = await pdf.getPage(pageNum);
+                    
+                    // Maintain custom visibility scaling ratios for standard viewing
+                    const viewport = page.getViewport({ scale: 1.5 });
+                    const canvas = document.createElement('canvas');
+                    canvas.className = "pdf-page-canvas";
+                    const context = canvas.getContext('2d');
+                    
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
+
+                    const renderContext = {
+                        canvasContext: context,
+                        viewport: viewport
+                    };
+                    
+                    pdfRenderContainer.appendChild(canvas);
+                    await page.render(renderContext).promise;
+                }
+            } catch(e) {
+                console.error("Renderer Failure: ", e);
+            }
+        }
+
+        // Interfacing communication API layers targeting 'gemini-2.5-flash'
+        async function sendChatMessage() {
+            const queryText = chatInput.value.trim();
+            if (!queryText) return;
+
+            if (!geminiApiKey) {
+                alert("Please declare a verified Gemini API Key inside the setup header toolbar.");
+                return;
+            }
+
+            // Append conversational UI instances
+            appendMessage(queryText, 'user');
+            chatInput.value = "";
+
+            if (uploadedDocs.length === 0) {
+                appendMessage("System Note: No references loaded. Please upload document files for context analysis.", 'model');
+                return;
+            }
+
+            // Bundle context from all loaded documentation sources 
+            let analyticalContextFrame = "You are an advanced academic assistant matching arXiv system design requirements.\n";
+            analyticalContextFrame += "Below are relevant contents found throughout the researcher's context library:\n\n";
+
+            uploadedDocs.forEach(doc => {
+                analyticalContextFrame += `--- START OF DOCUMENT: ${doc.name} ---\n`;
+                analyticalContextFrame += doc.text + "\n";
+                analyticalContextFrame += `--- END OF DOCUMENT: ${doc.name} ---\n\n`;
+            });
+
+            analyticalContextFrame += "Answer user prompts precisely relying strictly upon structural documentation parsed above.";
+
+            // Show loading placeholder message
+            const loadingDiv = appendMessage("Thinking...", 'model');
+
+            try {
+                // Pointing directly to production stable model: gemini-2.5-flash
+                const endpointUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+
+                const response = await fetch(endpointUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        contents: [
+                            {
+                                role: "user",
+                                parts: [{ text: `${analyticalContextFrame}\n\nUser Question: ${queryText}` }]
+                            }
+                        ]
+                    })
+                });
+
+                const structuralData = await response.json();
+                
+                if (structuralData.candidates && structuralData.candidates[0].content.parts[0].text) {
+                    loadingDiv.innerText = structuralData.candidates[0].content.parts[0].text;
+                } else {
+                    loadingDiv.innerText = "Error tracking content extraction logic loops. Check structural properties JSON layout returns.";
+                    console.log(structuralData);
+                }
+            } catch (error) {
+                loadingDiv.innerText = "Failed connection interface initialization parameters: " + error.message;
+            }
+        }
+
+        function appendMessage(text, sender) {
+            const msgNode = document.createElement('div');
+            msgNode.className = `message ${sender}`;
+            msgNode.innerText = text;
+            chatHistory.appendChild(msgNode);
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+            return msgNode;
+        }
+
+        // Allow 'Enter' key to trigger message sending
+        document.getElementById('chatInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendChatMessage();
+            }
+        });
+
+        // Initialize status setup check on startup
+        validateApiKey();
+    </script>
+</body>
+</html>
